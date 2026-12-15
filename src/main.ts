@@ -1,14 +1,5 @@
-import {
-  badges,
-  customize,
-  dragAndDrop,
-  entryArt,
-  isVault,
-  remap,
-  tagged,
-  tags,
-  vaultPrompt,
-} from './organize'
+import { vaultPrompt, closeViewer, browseVault, encryptionSettings } from './vault'
+import { badges, customize, dragAndDrop, entryArt, isVault, remap, tagged, tags } from './organize'
 import { dismiss, loadImages, look, viewing } from './quicklook'
 import { getVersion } from '@tauri-apps/api/app'
 import { updates } from './updates'
@@ -740,6 +731,7 @@ async function render() {
   }
 }
 function go(page: Page, path = '', travel = false) {
+  closeViewer()
   clearTimeout(searchTimer)
   if (!travel) {
     if (page === 'search' && route.page === 'search') history[cursor] = { page, path }
@@ -835,12 +827,14 @@ function context(i: number, x: number, y: number) {
   pop(
     (one
       ? option('open', 'FolderOpen', 'Open') +
+        (!f.dir && !isVault(f) ? option('openWith', 'ExternalLink', 'Open with…') : '') +
         option('peek', 'Eye', 'Quick Look    Space') +
         option('custom', 'Palette', f.dir ? 'Customize folder' : 'Labels and tags') +
         (f.dir
           ? option('vault', 'LockKeyhole', 'Lock folder…')
           : isVault(f)
-            ? option('vault', 'Unlock', 'Unlock vault…')
+            ? option('vault', 'Unlock', 'Open vault…') +
+              option('restoreVault', 'FolderOpen', 'Restore permanently…')
             : '') +
         option('locate', 'FolderSearch', 'Open location', f.path) +
         option('star', 'Star', starred(f.path) ? 'Remove star' : 'Add to Starred') +
@@ -945,10 +939,15 @@ async function refresh() {
 let writing = 0
 let vaultBusy = false
 const busy = () => writing > 0 || vaultBusy
-async function vault(f: Entry) {
+async function vault(f: Entry, restore = false) {
   if (busy() || (!f.dir && !isVault(f))) return
-  const passcode = await vaultPrompt(f)
-  if (!passcode) return
+  const credentials = await vaultPrompt(f, restore)
+  if (!credentials) return
+  const { passcode, master } = credentials
+  if (!f.dir && !restore) {
+    await browseVault(f, passcode, toast)
+    return
+  }
   vaultBusy = true
   const progress = document.createElement('dialog')
   progress.innerHTML =
@@ -964,6 +963,7 @@ async function vault(f: Entry) {
     const output = await invoke<string>(f.dir ? 'lock_folder' : 'unlock_folder', {
       path: f.path,
       passcode,
+      master,
     })
     if (f.dir) {
       remap(f.path)
@@ -1038,6 +1038,15 @@ async function act(action: string, arg = '', x = 0, y = 0) {
   switch (action) {
     case 'peek':
       if (f) await look(f)
+      break
+    case 'openWith':
+      if (f && !f.dir) await invoke('open_with', { path: f.path })
+      break
+    case 'restoreVault':
+      if (f && isVault(f)) await vault(f, true)
+      break
+    case 'encryption':
+      if (await encryptionSettings()) toast('Encryption settings saved')
       break
     case 'vault':
       if (f) await vault(f)
@@ -1359,6 +1368,7 @@ async function act(action: string, arg = '', x = 0, y = 0) {
               ? 'Folders, drives and Win + E open in Orbit. Turn off to restore your previous settings.'
               : 'Windows settings changed. Click to restore the previous defaults.') +
           '</div><hr>' +
+          option('encryption', 'LockKeyhole', 'Passcodes & encryption…') +
           '<p>Folder view</p>' +
           option('hidden', hidden ? 'Check' : 'Square', 'Show hidden items') +
           '<p>Startup</p>' +

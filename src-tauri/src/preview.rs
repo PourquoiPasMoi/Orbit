@@ -109,7 +109,10 @@ fn image_data(path: &Path, width: u32, height: u32) -> Result<String, String> {
     if bytes.len() as u64 > MAX_SOURCE {
         return Err("Image exceeds the 16 MiB preview limit".into());
     }
-    let format = image::guess_format(&bytes).map_err(error)?;
+    image_bytes(&bytes, width, height)
+}
+pub fn image_bytes(bytes: &[u8], width: u32, height: u32) -> Result<String, String> {
+    let format = image::guess_format(bytes).map_err(error)?;
     if !matches!(
         format,
         ImageFormat::Png
@@ -125,13 +128,13 @@ fn image_data(path: &Path, width: u32, height: u32) -> Result<String, String> {
     limits.max_image_width = Some(16_000);
     limits.max_image_height = Some(16_000);
     limits.max_alloc = Some(64 * 1024 * 1024);
-    let mut reader = ImageReader::with_format(Cursor::new(&bytes), format);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits.clone());
     let (w, h) = reader.into_dimensions().map_err(error)?;
     if u64::from(w) * u64::from(h) > MAX_PIXELS {
         return Err("Image exceeds the 16 megapixel preview limit".into());
     }
-    let mut reader = ImageReader::with_format(Cursor::new(&bytes), format);
+    let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits);
     let image = reader.decode().map_err(error)?.thumbnail(width, height);
     let mut output = Cursor::new(Vec::new());
@@ -158,7 +161,20 @@ fn thumbnail_sync(value: &str) -> Result<String, String> {
     {
         return Ok(hit.data.clone());
     }
-    let data = image_data(&path, 256, 256)?;
+    let data = if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+    {
+        let icon = crate::shell::exe_icon(&path)?;
+        let mut out = Cursor::new(Vec::new());
+        icon.write_to(&mut out, ImageFormat::Png).map_err(error)?;
+        format!(
+            "data:image/png;base64,{}",
+            STANDARD.encode(out.into_inner())
+        )
+    } else {
+        image_data(&path, 256, 256)?
+    };
     let mut cache = cache.lock().map_err(error)?;
     if cache.len() >= 64 {
         cache.pop_front();

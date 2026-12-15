@@ -53,7 +53,11 @@ The unencrypted metadata cache lives at `%LOCALAPPDATA%\Orbit\index-v1.bin`. Clo
 
 **Back up first. There is no passcode recovery.** This experimental vault format has not had an independent security audit. Test with copies before using important data.
 
-Right-click an ordinary local folder and choose **Lock folder**. Use a long, unique passphrase of at least 12 characters. Orbit writes a sibling `.orbitvault` file with Argon2id and XChaCha20-Poly1305, reads it back and compares it with the source before removing the originals. Unlocking authenticates the archive and verifies the restored folder before removing the vault. Make sure there is enough free space for both copies. Keep a separate backup and avoid editing or syncing the folder during conversion.
+Right-click an ordinary local folder and choose **Lock folder**. Use a long, unique passphrase of at least 12 characters. Orbit writes a sibling `.orbitvault` file with Argon2id and XChaCha20-Poly1305, reads it back and compares it with the source before removing the originals. Double-click to browse the encrypted archive in a read-only viewer. Back from the root, Escape, Lock now or the idle timer closes it. Images and UTF-8 text up to 16 MiB can be previewed, with text limited to 65,536 characters. To edit files, choose **Restore permanently**. This authenticates the archive and verifies the restored folder before removing the vault.
+
+Under **Settings → Passcodes & encryption**, set an idle timeout (1–1440 minutes, default 5) and optionally configure a shared master passcode. Orbit stores a salted Argon2id verifier locally. Type the master passcode when locking or choose a separate password. Changing the master passcode affects future locks only. Older vaults still need their original passcodes. The master passcode cannot recover separate passwords.
+
+Make sure there is enough free space for both copies. Keep a separate backup and avoid editing or syncing the folder during conversion.
 
 The outer name and size remain visible. Local history, previous indexes, backups, synced copies and deleted data can retain information. Removal is ordinary filesystem deletion. An interruption may leave a partial folder or plaintext behind. Check both locations after an error. Links, alternate streams, system locations and some file attributes are unsupported. Restoring permissions can require the original Windows account.
 

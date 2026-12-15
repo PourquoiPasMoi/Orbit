@@ -230,3 +230,47 @@
 .chrome [data-act='close'] svg {
   pointer-events: none;
 }
+.vault-rows {
+  height: 100%;
+  width: 100%;
+  overflow: auto;
+  padding: 12px;
+}
+.vault-rows button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 12px;
+  gap: 12px;
+  height: auto;
+}
+.vault-rows button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-rows button small {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.vault-rows svg,
+.vault-view header > svg {
+  color: var(--accent);
+}
+.vault-view section {
+  padding: 14px;
+}
+.vault-view footer {
+  display: flex;
+  align-items: center;
+}
+.editor select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+dialog:not(.quicklook) {
+  max-height: 92vh;
+  overflow: auto;
+}

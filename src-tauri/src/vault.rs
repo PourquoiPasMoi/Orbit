@@ -431,8 +431,17 @@ fn write_archive(f: &mut File, sources: &mut [Source], pass: &str) -> R<()> {
 fn read_archive(
     f: &mut File,
     pass: &str,
+    sources: Option<&mut [Source]>,
+    output: Option<&Path>,
+) -> R<Vec<Item>> {
+    read_indexed(f, pass, sources, output, None)
+}
+fn read_indexed(
+    f: &mut File,
+    pass: &str,
     mut sources: Option<&mut [Source]>,
     output: Option<&Path>,
+    mut positions: Option<&mut Vec<(u64, u64)>>,
 ) -> R<Vec<Item>> {
     let mut c = reader(f, pass)?;
     let mut items = Vec::new();
@@ -466,6 +475,9 @@ fn read_archive(
         }
         if item.dir {
             dirs.insert(item.name.clone());
+        }
+        if let Some(pos) = positions.as_mut() {
+            pos.push((f.stream_position().map_err(err)?, c.counter));
         }
         let i = items.len();
         if let Some(ref mut s) = sources {
@@ -716,12 +728,15 @@ fn unlock_sync(path: String, pass: Zeroizing<String>) -> R<String> {
     result
 }
 #[tauri::command]
-pub async fn lock_folder(path: String, passcode: String) -> R<String> {
+pub async fn lock_folder(path: String, passcode: String, master: bool) -> R<String> {
     let passcode = Zeroizing::new(passcode);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = ACTIVE
             .try_lock()
             .map_err(|_| "Another vault operation is running")?;
+        if master {
+            verify_master(&passcode)?;
+        }
         lock_sync(path, passcode)
     })
     .await
@@ -740,11 +755,173 @@ pub async fn unlock_folder(path: String, passcode: String) -> R<String> {
     .map_err(err)?
 }
 
+fn master_path() -> R<PathBuf> {
+    Ok(dirs::data_local_dir()
+        .ok_or("No local profile")?
+        .join("Orbit")
+        .join("master.phc"))
+}
+#[tauri::command]
+pub fn master_configured() -> R<bool> {
+    master_path()?.try_exists().map_err(err)
+}
+fn verify_master(pass: &str) -> R<()> {
+    let value = fs::read_to_string(master_path()?).map_err(err)?;
+    verify_hash(pass, &value)
+}
+fn verify_hash(pass: &str, value: &str) -> R<()> {
+    use argon2::{PasswordHash, PasswordVerifier};
+    let hash = PasswordHash::new(value).map_err(err)?;
+    Argon2::default()
+        .verify_password(pass.as_bytes(), &hash)
+        .map_err(|_| "Incorrect master passcode".into())
+}
+#[tauri::command]
+pub async fn set_master(passcode: String, current: String) -> R<()> {
+    use argon2::{password_hash::SaltString, PasswordHasher};
+    let pass = Zeroizing::new(passcode);
+    let old = Zeroizing::new(current);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ACTIVE.try_lock().map_err(|_| "Vault busy")?;
+        pass_check(&pass)?;
+        if master_configured()? {
+            verify_master(&old)?;
+        }
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::new(
+            Algorithm::Argon2id,
+            Version::V0x13,
+            Params::new(65536, 3, 1, Some(32)).map_err(err)?,
+        )
+        .hash_password(pass.as_bytes(), &salt)
+        .map_err(err)?
+        .to_string();
+        let path = master_path()?;
+        let parent = path.parent().unwrap();
+        fs::create_dir_all(parent).map_err(err)?;
+        let temp = temporary(parent)?;
+        fs::write(&temp, hash).map_err(err)?;
+        fs::rename(temp, path).map_err(err)
+    })
+    .await
+    .map_err(err)?
+}
+
+#[derive(Serialize)]
+pub struct Listed {
+    name: String,
+    dir: bool,
+    size: u64,
+}
+struct Viewer {
+    id: String,
+    file: File,
+    crypto: Crypto,
+    positions: Vec<(u64, u64)>,
+}
+static VIEWER: Mutex<Option<Viewer>> = Mutex::new(None);
+fn browse(path: String, pass: &str, id: String) -> R<(Viewer, Vec<Listed>)> {
+    let p = checked_path(&path)?;
+    let mut file = held(&p, false)?;
+    if !file.metadata().map_err(err)?.is_file() {
+        return Err("Choose a vault".into());
+    }
+    let mut positions = Vec::new();
+    let items = read_indexed(&mut file, pass, None, None, Some(&mut positions))?;
+    let crypto = reader(&mut file, pass)?;
+    let list = items
+        .into_iter()
+        .map(|i| Listed {
+            name: i.name,
+            dir: i.dir,
+            size: i.size,
+        })
+        .collect();
+    Ok((
+        Viewer {
+            id,
+            file,
+            crypto,
+            positions,
+        },
+        list,
+    ))
+}
+#[tauri::command]
+pub async fn view_vault(path: String, passcode: String, id: String) -> R<Vec<Listed>> {
+    let pass = Zeroizing::new(passcode);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = ACTIVE.try_lock().map_err(|_| "Vault busy")?;
+        let (viewer, list) = browse(path, &pass, id)?;
+        *VIEWER.lock().map_err(err)? = Some(viewer);
+        Ok(list)
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
+pub fn close_vault(id: String) -> R<()> {
+    let mut state = VIEWER.lock().map_err(err)?;
+    if state.as_ref().is_some_and(|s| s.id == id) {
+        *state = None
+    }
+    Ok(())
+}
+impl Viewer {
+    fn bytes(&mut self, index: usize) -> R<Zeroizing<Vec<u8>>> {
+        let (offset, counter) = *self.positions.get(index).ok_or("Unknown file")?;
+        self.file.seek(SeekFrom::Start(offset)).map_err(err)?;
+        self.crypto.counter = counter;
+        let mut data = Zeroizing::new(Vec::new());
+        loop {
+            let frame = self.crypto.read(&mut self.file)?;
+            if frame.as_slice() == [3] {
+                return Ok(data);
+            }
+            if frame.first() != Some(&2) || data.len() + frame.len() - 1 > 16 * 1024 * 1024 {
+                return Err("Preview unavailable".into());
+            }
+            data.extend_from_slice(&frame[1..]);
+        }
+    }
+}
+#[tauri::command]
+pub async fn view_entry(id: String, index: usize) -> R<(String, String)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = VIEWER
+            .lock()
+            .map_err(err)?
+            .as_mut()
+            .filter(|s| s.id == id)
+            .ok_or("Vault locked")?
+            .bytes(index)?;
+        if let Ok(uri) = crate::preview::image_bytes(&data, 1400, 1000) {
+            return Ok(("image".into(), uri));
+        }
+        let text = std::str::from_utf8(&data).map_err(|_| "No preview for this file type")?;
+        if text.contains('\0') {
+            return Err("No preview for this file type".into());
+        }
+        Ok(("text".into(), text.chars().take(65536).collect()))
+    })
+    .await
+    .map_err(err)?
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     fn pass() -> Zeroizing<String> {
         Zeroizing::new("test passcode only 123".into())
+    }
+    #[test]
+    fn master_verification() {
+        use argon2::{password_hash::SaltString, PasswordHasher};
+        let hash = Argon2::default()
+            .hash_password(pass().as_bytes(), &SaltString::generate(&mut OsRng))
+            .unwrap()
+            .to_string();
+        assert!(verify_hash(&pass(), &hash).is_ok());
+        assert!(verify_hash("incorrect password", &hash).is_err());
     }
     #[test]
     fn invalid_security_offsets_are_rejected() {
@@ -803,6 +980,13 @@ mod tests {
         fs::write(folder.join("large.bin"), vec![42u8; CHUNK + 99]).unwrap();
         let vault = lock_sync(folder.to_string_lossy().into(), pass()).unwrap();
         assert!(!folder.exists());
+        {
+            let (mut view, list) = browse(vault.clone(), &pass(), "test".into()).unwrap();
+            let index = list.iter().position(|x| x.name == "hello.txt").unwrap();
+            assert_eq!(view.bytes(index).unwrap().as_slice(), b"hello vault");
+            assert!(!folder.exists());
+            assert!(Path::new(&vault).exists());
+        }
         assert!(unlock_sync(vault.clone(), Zeroizing::new("wrong passcode 123".into())).is_err());
         assert!(!folder.exists());
         fs::create_dir(&folder).unwrap();

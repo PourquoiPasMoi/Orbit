@@ -25,7 +25,7 @@ export function entryArt(f: Entry) {
     const color = overrides[key(f.path)]?.color
     return color && colors.includes(color) ? art(f).replace('--tone:#519cfb', '--tone:' + color) : art(f)
   }
-  return kind(f) === 'Images'
+  return kind(f) === 'Images' || /\.exe$/i.test(f.name)
     ? '<div class="thumb">' +
         art(f) +
         '<img draggable="false" data-thumb="' +
@@ -150,29 +150,6 @@ export async function customize(f: Entry) {
   if (label || tags.length || color) overrides[key(f.path)] = { entry: f, label, tags, color }
   else delete overrides[key(f.path)]
   persist()
-}
-export async function vaultPrompt(f: Entry) {
-  const locking = f.dir
-  const result = await promptForm(
-    locking ? 'Lock folder' : 'Unlock vault',
-    '<p>' +
-      esc(f.name) +
-      '</p>' +
-      '<p>' +
-      (locking
-        ? 'Orbit will encrypt and verify this folder, then remove the original files. Back up important data first. The folder name stays visible. There is no passcode recovery.'
-        : 'This restores a normal folder next to the vault. Orbit removes the encrypted copy after verification.') +
-      '</p>' +
-      '<label>Passcode<input autofocus required name="passcode" type="password" minlength="12" maxlength="1024" autocomplete="off" placeholder="At least 12 characters"></label>' +
-      (locking
-        ? '<label>Confirm passcode<input name="confirm" type="password" required autocomplete="off"></label>'
-        : ''),
-    locking ? 'Encrypt and lock' : 'Unlock',
-    (data) =>
-      locking && data.get('passcode') !== data.get('confirm') ? 'The passcodes do not match.' : '',
-  )
-  if (!result) return null
-  return String(result.get('passcode'))
 }
 export async function dragAndDrop(
   get: (i: number) => Entry | undefined,
