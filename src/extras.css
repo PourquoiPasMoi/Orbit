@@ -222,3 +222,11 @@
   max-height: calc(100% - 48px);
   object-fit: contain;
 }
+.chrome [data-act='close'] {
+  height: 100%;
+  min-width: 46px;
+  align-self: stretch;
+}
+.chrome [data-act='close'] svg {
+  pointer-events: none;
+}

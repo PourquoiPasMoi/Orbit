@@ -80,6 +80,21 @@ let entries: Entry[] = [],
   selected = new Set<string>(),
   anchor = -1,
   focusPath = ''
+let typed = '',
+  typedAt = 0,
+  shellFolder = ''
+const sortLabels = () => ({
+  name: 'Name',
+  modified: 'Date modified',
+  size: 'Size',
+  path: route.page === 'browse' ? 'Type' : 'Location',
+})
+function restoreSort() {
+  const [field, order] = read('sort-' + route.page).split('/')
+  sort = Object.hasOwn(sortLabels(), field) ? field : ''
+  asc = order !== 'desc'
+  typed = ''
+}
 let filter = '',
   sort = '',
   asc = true,
@@ -150,6 +165,7 @@ function sidebar() {
           .join('')
       : '') +
     '<h4>Drives</h4>' +
+    btn('map-drive', 'HardDrive', 'Map network drive', 'side', 'Map network drive') +
     places.drives
       .map(
         (d) =>
@@ -348,6 +364,7 @@ function tools() {
       ? btn('mkdir', 'FolderPlus', 'New folder  Ctrl+Shift+N', 'line', 'New folder') +
         (clipboard ? btn('paste', 'ClipboardPaste', 'Paste  Ctrl+V', 'line', 'Paste') : '')
       : '') +
+    btn('ordering', sort && !asc ? 'ArrowDown' : 'ArrowUp', 'Sort by', 'line', 'Sort') +
     btn(
       'filters',
       'SlidersHorizontal',
@@ -682,8 +699,25 @@ async function render() {
     updateIndex()
     foot()
     if ($('.crumbs')) $('.crumbs').scrollLeft = $('.crumbs').scrollWidth
+    if (
+      shellFolder &&
+      shellFolder === path &&
+      page === 'browse' &&
+      places.folders.some((f) => f.name === 'Downloads' && f.path.toLowerCase() === path.toLowerCase())
+    ) {
+      const now = Date.now() / 1000
+      const fresh = shown.filter(
+        (f) =>
+          !f.dir &&
+          !/\.(crdownload|part|tmp|download)$/i.test(f.name) &&
+          now - f.modified >= 0 &&
+          now - f.modified < 120,
+      )
+      if (fresh.length === 1) focusPath = fresh[0].path
+    }
+    shellFolder = ''
     if (focusPath) {
-      const i = shown.findIndex((e) => e.path === focusPath)
+      const i = shown.findIndex((e) => e.path.toLowerCase() === focusPath.toLowerCase())
       focusPath = ''
       if (i >= 0) select(i, false, false, true)
       else toast('Item not visible. Check hidden items or rescan the drive.')
@@ -717,8 +751,7 @@ function go(page: Page, path = '', travel = false) {
   }
   route = history[cursor]
   filter = ''
-  sort = ''
-  asc = true
+  restoreSort()
   if (page !== 'search' || q.value.trim() !== path) q.value = page === 'search' ? path : ''
   if (page !== 'search') q.blur()
   void render()
@@ -1038,7 +1071,8 @@ async function act(action: string, arg = '', x = 0, y = 0) {
       await win.toggleMaximize()
       break
     case 'close':
-      if (!busy()) await win.close()
+      if (busy()) toast('Finish the current file operation before closing.')
+      else await win.destroy()
       break
     case 'theme':
       save('theme', document.body.classList.toggle('dark') ? 'dark' : 'light')
@@ -1199,11 +1233,36 @@ async function act(action: string, arg = '', x = 0, y = 0) {
       anchor = -1
       renderTable()
       break
+    case 'map-drive':
+      await invoke('map_drive')
+      await refresh()
+      break
+    case 'ordering':
+      pop(
+        '<h4>Sort by</h4>' +
+          Object.entries(sortLabels())
+            .map(([key, label]) => option('sort', sort === key ? 'Check' : 'List', label, key))
+            .join('') +
+          '<hr>' +
+          option('direction', sort && asc ? 'Check' : 'ArrowUp', 'Ascending', 'asc') +
+          option('direction', sort && !asc ? 'Check' : 'ArrowDown', 'Descending', 'desc') +
+          option('direction', !sort ? 'Check' : 'RefreshCw', 'Default order', 'reset'),
+        x,
+        y,
+      )
+      break
+    case 'direction':
     case 'sort':
-      asc = sort === arg ? !asc : arg === 'name' || arg === 'path'
-      sort = arg
-      anchor = -1
+      if (action === 'direction') {
+        sort = arg === 'reset' ? '' : sort || 'name'
+        asc = arg !== 'desc'
+      } else {
+        asc = sort === arg ? !asc : arg === 'name' || arg === 'path'
+        sort = arg
+      }
+      save('sort-' + page, sort + '/' + (asc ? 'asc' : 'desc'))
       renderTable()
+      anchor = shown.findIndex((e) => selected.has(e.path))
       break
     case 'list':
     case 'grid':
@@ -1409,6 +1468,11 @@ document.addEventListener('keydown', (e) => {
   if (document.querySelector('dialog[open]')) return
   const k = e.key.toLowerCase(),
     ctrl = e.ctrlKey
+  if (ctrl && k === 'w') {
+    e.preventDefault()
+    void run('close')
+    return
+  }
   if (k === 'escape') {
     if (!menu.hidden) menu.hidden = true
     else if (q.value) void run('clear')
@@ -1457,6 +1521,38 @@ document.addEventListener('keydown', (e) => {
     if (!e.repeat) void run('peek')
     return
   }
+  if (
+    !ctrl &&
+    !e.altKey &&
+    !e.metaKey &&
+    !e.isComposing &&
+    e.key.length === 1 &&
+    k !== ' ' &&
+    shown.length &&
+    menu.hidden
+  ) {
+    e.preventDefault()
+    const now = performance.now()
+    if (now - typedAt > 850) typed = ''
+    typedAt = now
+    const extend = typed !== '' && typed !== k
+    typed = extend ? typed + k : k
+    const jump = (prefix: string, start: number) => {
+      for (let j = 0; j < shown.length; j++) {
+        const i = (start + j) % shown.length
+        if (shown[i].name.toLowerCase().startsWith(prefix)) {
+          select(i, false, false, true)
+          return true
+        }
+      }
+      return false
+    }
+    if (!jump(typed, Math.max(0, anchor + (extend ? 0 : 1))) && extend) {
+      typed = k
+      jump(k, anchor + 1)
+    }
+    return
+  }
   const commands: Record<string, string> = {
     f2: 'rename',
     delete: 'trash',
@@ -1494,24 +1590,30 @@ new ResizeObserver(() => {
 window.addEventListener('mouseup', (e) => {
   if (e.button === 3 || e.button === 4) travel(e.button === 3 ? -1 : 1)
 })
+type Launch = { folder: string; select: string }
+function launchPath(target: Launch) {
+  focusPath = target.select
+  shellFolder = target.select ? '' : target.folder
+  return target.folder
+}
 async function init() {
   view.innerHTML = loader('Opening Orbit…')
   // Install the listener before draining the queue so no early shell launch is lost.
   await listen('orbit-navigate', async () => {
-    const target = await invoke<string | null>('take_destination')
+    const target = await invoke<Launch | null>('take_destination')
     if (target === null || vaultBusy) return
     if (viewing()) dismiss()
     if (modal.open) modal.close()
     menu.hidden = true
-    focusPath = ''
-    go(target ? 'browse' : 'home', target)
+    go(target.folder ? 'browse' : 'home', launchPath(target))
   })
-  const initial = await invoke<string | null>('take_destination')
-  if (initial) {
-    route = { page: 'browse', path: initial }
+  const initial = await invoke<Launch | null>('take_destination')
+  if (initial?.folder) {
+    route = { page: 'browse', path: launchPath(initial) }
     history.push(route)
     cursor++
   }
+  restoreSort()
   await win.onCloseRequested((e) => {
     if (busy()) {
       e.preventDefault()
