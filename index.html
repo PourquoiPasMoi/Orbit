@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Orbit</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside>
+        <header data-tauri-drag-region><img src="/src/mark.svg" alt="" />Orbit</header>
+        <nav></nav>
+        <div id="index"></div>
+      </aside>
+      <main>
+        <header id="top" data-tauri-drag-region></header>
+        <div id="view"></div>
+        <footer></footer>
+      </main>
+    </div>
+    <div id="menu" hidden></div>
+    <dialog></dialog>
+    <div id="toast" hidden role="status"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "name": "orbit-explorer",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "release": "tauri build --no-bundle",
+    "installer": "tauri build --bundles nsis"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-updater": "^2.14.1",
+    "lucide": "^0.545.0",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9",
+    "vite": "^7"
+  }
+}
