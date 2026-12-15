@@ -126,8 +126,10 @@
   border: 1px solid var(--edge);
 }
 .quicklook {
-  width: min(850px, 90vw);
-  height: min(680px, 87vh);
+  width: min(1400px, 94vw);
+  height: min(960px, 91vh);
+  max-width: 94vw;
+  max-height: 91vh;
   padding: 0;
   overflow: hidden;
 }
@@ -290,7 +292,7 @@ dialog:not(.quicklook) {
   margin: 18px auto;
   padding: 42px 50px;
   max-width: 92%;
-  width: 670px;
+  width: 820px;
   min-height: 90%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
