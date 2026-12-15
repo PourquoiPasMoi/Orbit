@@ -26,7 +26,7 @@ The installed app checks GitHub 20 seconds after startup and hourly while runnin
 ## Preview and organize
 
 - Select an item and press **Space**. Use the arrow keys to browse previews and **Space** or **Esc** to close.
-- Supported previews include common images, UTF-8 text, PDF pages, folder contents and audio or video supported by WebView2. Other items show file information. Images are limited to 16 MiB and 16 megapixels, PDFs to 64 MiB, text to 64 KiB and folder listings to 128 entries.
+- Supported previews include common images, UTF-8 text, PDF pages, Word documents (`.doc`, `.docx`), spreadsheets (`.xls`, `.xlsx`, `.csv`), folder contents and audio or video supported by WebView2. Other items show file information. Images are limited to 16 MiB and 16 megapixels, PDFs to 64 MiB, text to 64 KiB, Office documents and CSVs to 16 MiB (200,000 characters for Word, 500 rows × 50 columns per sheet) and folder listings to 128 entries.
 - Drag files onto folders or into the current directory and choose **Copy** or **Move**. Dragging to another program offers a copy.
 - Right-click a folder to pick a color, label and tags. Files can also have labels and tags. These are local to Orbit and associated with paths.
 
@@ -53,7 +53,7 @@ The unencrypted metadata cache lives at `%LOCALAPPDATA%\Orbit\index-v1.bin`. Clo
 
 **Back up first. There is no passcode recovery.** This experimental vault format has not had an independent security audit. Test with copies before using important data.
 
-Right-click an ordinary local folder and choose **Lock folder**. Use a long, unique passphrase of at least 12 characters. Orbit writes a sibling `.orbitvault` file with Argon2id and XChaCha20-Poly1305, reads it back and compares it with the source before removing the originals. Double-click to browse the encrypted archive in a read-only viewer. Back from the root, Escape, Lock now or the idle timer closes it. Images and UTF-8 text up to 16 MiB can be previewed, with text limited to 65,536 characters. To edit files, choose **Restore permanently**. This authenticates the archive and verifies the restored folder before removing the vault.
+Right-click an ordinary local folder and choose **Lock folder**. Use a long, unique passphrase of at least 12 characters. Orbit writes a sibling `.orbitvault` file with Argon2id and XChaCha20-Poly1305, reads it back and compares it with the source before removing the originals. Double-click to browse the encrypted archive in a read-only viewer. Back from the root, Escape, Lock now or the idle timer closes it. Images, UTF-8 text, Word documents (`.doc`, `.docx`), and spreadsheets (`.xls`, `.xlsx`, `.csv`) up to 16 MiB can be previewed, with plain text limited to 65,536 characters, Word text to 200,000 characters, and spreadsheets to 500 rows × 50 columns per sheet. To edit files, choose **Restore permanently**. This authenticates the archive and verifies the restored folder before removing the vault.
 
 Under **Settings → Passcodes & encryption**, set an idle timeout (1–1440 minutes, default 5) and optionally configure a shared master passcode. Orbit stores a salted Argon2id verifier locally. Type the master passcode when locking or choose a separate password. Changing the master passcode affects future locks only. Older vaults still need their original passcodes. The master passcode cannot recover separate passwords.
 

@@ -154,6 +154,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             preview::preview,
             preview::thumbnail,
+            preview::office_bytes,
+            vault::view_document,
             preview::allow_media,
             vault::lock_folder,
             vault::unlock_folder,

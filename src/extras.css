@@ -274,3 +274,92 @@ dialog:not(.quicklook) {
   max-height: 92vh;
   overflow: auto;
 }
+.office {
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.office-scroll {
+  overflow: auto;
+  flex: 1;
+  user-select: text;
+}
+.office article {
+  margin: 18px auto;
+  padding: 42px 50px;
+  max-width: 92%;
+  width: 670px;
+  min-height: 90%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: white;
+  color: #182133;
+  box-shadow: 0 3px 16px #0001;
+  font:
+    16px/1.65 Georgia,
+    serif;
+}
+.office table {
+  border-spacing: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.office td,
+.office th {
+  min-width: 105px;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-right: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+  padding: 7px 10px;
+}
+.office th {
+  position: sticky;
+  left: 0;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12px;
+}
+.office thead th {
+  top: 0;
+  left: auto;
+  z-index: 1;
+}
+.office thead th:first-child {
+  left: 0;
+  z-index: 2;
+}
+.office th:first-child {
+  min-width: 45px;
+}
+.office tbody tr:hover {
+  background: var(--tint);
+}
+.office-bar {
+  display: flex;
+  overflow: auto;
+  align-items: center;
+  min-height: 42px;
+  padding: 5px 14px;
+  gap: 6px;
+  border-top: 1px solid var(--edge);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.office-bar button {
+  flex: none;
+  padding: 7px 14px;
+}
+.office-bar button[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.office-bar small {
+  margin-left: auto;
+  font-size: 12px;
+}

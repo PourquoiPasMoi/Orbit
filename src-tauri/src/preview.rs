@@ -311,6 +311,37 @@ fn preview_sync(value: &str) -> Result<Preview, String> {
     Ok(result)
 }
 
+fn office_bytes_sync(path: &str) -> Result<Vec<u8>, String> {
+    let (p, meta) = inspect(path)?;
+    let ext = p
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if !meta.is_file() || !matches!(ext.as_str(), "doc" | "docx" | "xls" | "xlsx" | "csv") {
+        return Err("Unsupported document".to_string());
+    }
+    let mut bytes = Vec::new();
+    if meta.len() > MAX_SOURCE {
+        return Err("Document preview limit is 16 MiB".into());
+    }
+    open_file(&p)?
+        .take(MAX_SOURCE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
+    if bytes.len() as u64 > MAX_SOURCE {
+        return Err("Document preview limit is 16 MiB".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command]
+pub async fn office_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    tauri::async_runtime::spawn_blocking(move || office_bytes_sync(&path).map(tauri::ipc::Response::new))
+        .await
+        .map_err(error)?
+}
+
 #[tauri::command]
 pub async fn thumbnail(path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || thumbnail_sync(&path))
@@ -414,5 +445,25 @@ mod tests {
         assert!(preview.truncated);
         assert_eq!(preview.entries.len(), FOLDER_LIMIT);
         assert!(preview.entries.iter().all(|entry| entry.size > 0));
+    }
+    #[test]
+    fn bounded_office_documents() {
+        let temp = Temp::new();
+        for ext in ["doc", "docx", "xls", "xlsx", "CSV"] {
+            let path = temp.path(&format!("sample.{ext}"));
+            fs::write(&path, b"sample-bytes").unwrap();
+            assert_eq!(
+                office_bytes_sync(path.to_str().unwrap()).unwrap(),
+                b"sample-bytes"
+            );
+        }
+        let txt = temp.path("note.txt");
+        fs::write(&txt, b"plain").unwrap();
+        assert!(office_bytes_sync(txt.to_str().unwrap()).is_err());
+        let big = temp.path("huge.xlsx");
+        let file = File::create(&big).unwrap();
+        file.set_len(MAX_SOURCE + 1).unwrap();
+        assert!(office_bytes_sync(big.to_str().unwrap()).is_err());
+        assert!(office_bytes_sync("relative.docx").is_err());
     }
 }

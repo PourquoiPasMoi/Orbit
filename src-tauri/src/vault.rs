@@ -886,6 +886,21 @@ impl Viewer {
     }
 }
 #[tauri::command]
+pub async fn view_document(id: String, index: usize) -> R<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut data = VIEWER
+            .lock()
+            .map_err(err)?
+            .as_mut()
+            .filter(|s| s.id == id)
+            .ok_or("Vault locked")?
+            .bytes(index)?;
+        Ok(tauri::ipc::Response::new(std::mem::take(&mut *data)))
+    })
+    .await
+    .map_err(err)?
+}
+#[tauri::command]
 pub async fn view_entry(id: String, index: usize) -> R<(String, String)> {
     tauri::async_runtime::spawn_blocking(move || {
         let data = VIEWER
@@ -984,6 +999,7 @@ mod tests {
             let (mut view, list) = browse(vault.clone(), &pass(), "test".into()).unwrap();
             let index = list.iter().position(|x| x.name == "hello.txt").unwrap();
             assert_eq!(view.bytes(index).unwrap().as_slice(), b"hello vault");
+            assert!(view.bytes(list.len()).is_err());
             assert!(!folder.exists());
             assert!(Path::new(&vault).exists());
         }

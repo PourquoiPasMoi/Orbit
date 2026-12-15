@@ -1,3 +1,4 @@
+import { officeType, officePreview } from './office'
 import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { art, esc, icon, size, type Entry } from './ui'
 type Preview = {
@@ -64,6 +65,11 @@ export async function look(file: Entry) {
   body.innerHTML = icon('LoaderCircle', 26)
   const ext = file.dir ? '' : file.name.toLowerCase().split('.').pop()!
   try {
+    if (!file.dir && officeType(file.name)) {
+      const data = await invoke<ArrayBuffer>('office_bytes', { path: file.path })
+      if (g === generation) dispose = officePreview(body, file.name, data)
+      return
+    }
     if (/^(mp4|mov|m4v|webm|mp3|m4a|ogg|wav|flac|aac|pdf)$/.test(ext)) {
       await invoke('allow_media', { path: file.path })
       if (g !== generation) return

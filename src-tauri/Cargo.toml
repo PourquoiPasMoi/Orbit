@@ -1,6 +1,6 @@
 [package]
 name = "orbit"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 description = "Orbit file explorer for Windows"
 default-run = "orbit"

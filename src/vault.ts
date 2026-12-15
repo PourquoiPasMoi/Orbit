@@ -1,3 +1,4 @@
+import { officeType, officePreview } from './office'
 import { invoke } from '@tauri-apps/api/core'
 import { esc, icon, size, type Entry } from './ui'
 import { promptForm } from './organize'
@@ -110,10 +111,12 @@ export async function browseVault(f: Entry, passcode: string, toast: (s: unknown
     generation = 0,
     timer = 0,
     deadline = 0
+  let stopOffice = () => {}
   const forget = () => invoke('close_vault', { id }).catch(toast)
   function close() {
     if (!panel.open) return
     generation++
+    stopOffice()
     clearTimeout(timer)
     window.removeEventListener('focus', checkDeadline)
     document.removeEventListener('visibilitychange', checkDeadline)
@@ -144,6 +147,7 @@ export async function browseVault(f: Entry, passcode: string, toast: (s: unknown
   }
   function list(path: string) {
     generation++
+    stopOffice()
     preview = false
     folder = path
     title.textContent = path || f.name
@@ -175,6 +179,11 @@ export async function browseVault(f: Entry, passcode: string, toast: (s: unknown
     body.textContent = 'Loading preview…'
     try {
       if (item.size > 16777216) throw Error('Preview limit is 16 MiB.')
+      if (officeType(item.name)) {
+        const buffer = await invoke<ArrayBuffer>('view_document', { id, index })
+        if (seq === generation) stopOffice = officePreview(body, item.name, buffer)
+        return
+      }
       const [type, data] = await invoke<[string, string]>('view_entry', { id, index })
       if (seq !== generation) return
       if (type === 'image') {
