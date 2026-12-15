@@ -151,7 +151,81 @@ export function parseOffice(bytes: Uint8Array, ext: string) {
   })
   return grid(0)
 }
+// Conversion has independent limits. Never export a cropped preview.
+export function exportTables(bytes: Uint8Array, ext: string) {
+  if (ext === 'doc' || ext === 'docx') {
+    const result = parseOffice(bytes, ext)
+    if (!('text' in result) || !result.text || result.truncated)
+      throw Error('Word text is unavailable or exceeds 200,000 characters.')
+    return { text: result.text }
+  }
+  if (ext === 'csv') {
+    const csv = Papa.parse<string[]>(decode(bytes), {
+      preview: 10002,
+      delimitersToGuess: [',', ';', '\t', '|'],
+    })
+    if (csv.errors.some((e) => e.type === 'Quotes')) throw Error('Check the quotes in this CSV.')
+    if (
+      csv.data.length > 10000 ||
+      csv.data.some((row) => row.length > 100) ||
+      csv.data.reduce((n, row) => n + row.length, 0) > 200000
+    )
+      throw Error('CSV is too large for this export.')
+    return { sheets: [{ name: 'CSV', values: csv.data }] }
+  }
+  if (bytes[0] === 80 && bytes[1] === 75) {
+    let size = 0,
+      count = 0
+    unzipSync(bytes, {
+      filter: (f) => {
+        if (++count > 4096 || (size += f.originalSize) > 64000000)
+          throw Error('Expanded workbook exceeds the conversion limit.')
+        return false
+      },
+    })
+  }
+  const wb = XLSX.read(bytes, {
+    type: 'array',
+    cellFormula: true,
+    cellHTML: false,
+    bookVBA: false,
+    sheetRows: 10001,
+  })
+  let cells = 0
+  const sheets = wb.SheetNames.flatMap((name, index) => {
+    if (wb.Workbook?.Sheets?.[index]?.Hidden) return []
+    const ws = wb.Sheets[name]
+    if (!ws?.['!ref']) return []
+    const range = XLSX.utils.decode_range(ws['!fullref'] || ws['!ref'])
+    const width = range.e.c - range.s.c + 1,
+      height = range.e.r - range.s.r + 1
+    if (width > 100 || height > 10000 || range.e.r >= 10000 || (cells += width * height) > 200000)
+      throw Error('Workbook exceeds 100 columns, 10,000 rows or 200,000 cells.')
+    const values: string[][] = []
+    for (let row = range.s.r; row <= range.e.r; row++) {
+      const line: string[] = []
+      for (let col = range.s.c; col <= range.e.c; col++) {
+        const cell = ws[XLSX.utils.encode_cell({ r: row, c: col })]
+        if (cell?.f && cell.v == null)
+          throw Error('Calculate and save workbook formulas in Excel first.')
+        line.push(String(cell?.w ?? cell?.v ?? ''))
+      }
+      values.push(line)
+    }
+    return [{ name, values }]
+  })
+  if (!sheets.length) throw Error('No populated visible worksheets.')
+  return { sheets }
+}
 self.onmessage = (e) => {
+  if (e.data.convert) {
+    try {
+      self.postMessage(exportTables(new Uint8Array(e.data.data), e.data.ext))
+    } catch (error) {
+      self.postMessage({ error: String(error) })
+    }
+    return
+  }
   try {
     const { data, ext, sheet } = e.data
     self.postMessage(data ? parseOffice(new Uint8Array(data), ext) : grid(sheet))

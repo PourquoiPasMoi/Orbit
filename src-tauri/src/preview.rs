@@ -337,9 +337,11 @@ fn office_bytes_sync(path: &str) -> Result<Vec<u8>, String> {
 
 #[tauri::command]
 pub async fn office_bytes(path: String) -> Result<tauri::ipc::Response, String> {
-    tauri::async_runtime::spawn_blocking(move || office_bytes_sync(&path).map(tauri::ipc::Response::new))
-        .await
-        .map_err(error)?
+    tauri::async_runtime::spawn_blocking(move || {
+        office_bytes_sync(&path).map(tauri::ipc::Response::new)
+    })
+    .await
+    .map_err(error)?
 }
 
 #[tauri::command]

@@ -157,9 +157,11 @@ export async function dragAndDrop(
   current: () => string,
   transfer: (paths: string[], destination: string, cut: boolean) => Promise<void>,
   toast: (s: unknown) => void,
+  pin?: (paths: string[]) => Promise<void>,
 ) {
   let start: { x: number; y: number; index: number } | undefined
   let hover: HTMLElement | null = null
+  const clearDrag = () => document.body.classList.remove('dragging')
   window.addEventListener('pointerdown', (e) => {
     const t = e.target as HTMLElement
     const r = t.closest<HTMLElement>('[data-i]')
@@ -178,13 +180,28 @@ export async function dragAndDrop(
   await getCurrentWebview().onDragDropEvent(({ payload }) => {
     hover?.classList.remove('drop-target')
     hover = null
-    if (payload.type === 'leave' || document.querySelector('dialog[open]')) return
+    if (payload.type === 'leave' || document.querySelector('dialog[open]')) {
+      clearDrag()
+      return
+    }
+    if (payload.type === 'drop') clearDrag()
+    else document.body.classList.add('dragging')
     const el = document.elementFromPoint(
       payload.position.x / devicePixelRatio,
       payload.position.y / devicePixelRatio,
     )
-    const row = el?.closest<HTMLElement>('[data-i]')
     const link = el?.closest<HTMLElement>('[data-act="browse"]')
+    const favs = !link ? el?.closest<HTMLElement>('.favs') : null
+    if (favs && pin) {
+      if (payload.type !== 'drop') {
+        hover = favs
+        hover.classList.add('drop-target')
+        return
+      }
+      if (payload.paths.length) void pin(payload.paths).catch(toast)
+      return
+    }
+    const row = el?.closest<HTMLElement>('[data-i]')
     const folder = row && get(+row.dataset.i!)
     const destination =
       link?.dataset.arg || (folder?.dir ? folder.path : el?.closest('#view') ? current() : '')

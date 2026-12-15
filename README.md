@@ -30,6 +30,23 @@ The installed app checks GitHub 20 seconds after startup and hourly while runnin
 - Drag files onto folders or into the current directory and choose **Copy** or **Move**. Dragging to another program offers a copy.
 - Right-click a folder to pick a color, label and tags. Files can also have labels and tags. These are local to Orbit and associated with paths.
 
+## Offline conversion and compression
+
+Right-click a file and choose **Convert to**. Output is saved alongside the original with a unique name. Orbit performs the conversion locally.
+
+| Input | Output |
+| --- | --- |
+| PNG, JPG/JPEG, WebP, BMP, GIF, ICO | Another listed image format or PDF |
+| XLSX, XLS, CSV | All visible worksheets to PDF or a selected sheet to PDF, PNG, JPG or CSV |
+| DOC, DOCX | Text-only PDF or plain text |
+| Files and folders | ZIP archive |
+
+**Compress image** offers quality and longest-edge controls. Only the first frame is converted. JPEG and PDF flatten transparent pixels onto white. PNG compression can reduce the palette to 256 or 64 colors. A compressed copy is saved only when smaller. Images are limited to 64 MiB and 100 megapixels. ZIP archives accept up to 256 MiB of input and are unencrypted.
+
+Document conversion accepts up to 16 MiB. Spreadsheet export uses formatted values including hidden rows and columns on visible sheets. It omits charts and custom styling. PDF pages are rasterized. Limits include 10,000 rows, 100 columns, 200,000 cells, 200 PDF pages and 64 MiB of output. Word conversion reads up to 200,000 characters. Oversized exports fail instead of using the cropped preview.
+
+Pin folders by dragging them onto Favorites or using the context menu. Use **+** beside Drives to map a network drive. Sorting by Type groups items under category headings. The update dialog shows the current phase and download progress and can run in the background.
+
 ## Search
 
 Words match filenames in any order, case-insensitively. Exact and prefix matches score higher. If there are no hits, a short query gets a spelling-tolerant second pass. The best 300 results are shown, with the total in the footer. Filters can be combined.

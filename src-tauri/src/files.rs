@@ -364,6 +364,21 @@ pub async fn transfer(paths: Vec<String>, destination: String, cut: bool) -> Res
     blocking(move || transfer_sync(paths, destination, cut)).await
 }
 #[tauri::command]
+pub async fn inspect_dirs(paths: Vec<String>) -> Result<Vec<Entry>, String> {
+    blocking(move || Ok(inspect_dirs_sync(paths))).await
+}
+fn inspect_dirs_sync(paths: Vec<String>) -> Vec<Entry> {
+    paths
+        .into_iter()
+        .filter_map(|raw| {
+            let p = absolute(&raw).ok()?;
+            p.parent()?;
+            let meta = fs::metadata(&p).ok()?;
+            meta.is_dir().then(|| entry(&p, &meta))
+        })
+        .collect()
+}
+#[tauri::command]
 pub async fn recycle(paths: Vec<String>) -> Result<(), String> {
     blocking(move || {
         let paths: Vec<PathBuf> = paths
@@ -424,6 +439,13 @@ mod tests {
         move_item(&source, &other).unwrap();
         assert!(!source.exists());
         assert_eq!(fs::read(other).unwrap(), b"original");
+        let dirs = inspect_dirs_sync(vec![
+            folder.to_string_lossy().into_owned(),
+            root.join("renamed").to_string_lossy().into_owned(),
+            "relative".into(),
+        ]);
+        assert_eq!(dirs.len(), 1);
+        assert_eq!(dirs[0].path, folder.to_string_lossy());
         fs::remove_dir_all(root).unwrap();
     }
 }

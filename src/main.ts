@@ -1,3 +1,4 @@
+import { convert, convertible, imageFile } from './convert'
 import { vaultPrompt, closeViewer, browseVault, encryptionSettings } from './vault'
 import { badges, customize, dragAndDrop, entryArt, isVault, remap, tagged, tags } from './organize'
 import { dismiss, loadImages, look, viewing } from './quicklook'
@@ -56,6 +57,7 @@ let recent: Entry[] = [],
   usage: Usage | undefined,
   homeUsage: Usage | undefined
 let stars: Entry[] = JSON.parse(read('stars') || '[]'),
+  pinned: Entry[] = JSON.parse(read('favorites') || '[]'),
   hidden = read('hidden') === 'yes',
   grid = read('grid') === 'yes'
 document.body.classList.toggle('dark', read('theme') === 'dark')
@@ -94,6 +96,55 @@ let filter = '',
   noticeTimer = 0
 let lastResult: Result | undefined
 const root = () => status.root || 'C:\\'
+const favKey = (p: string) => p.toLowerCase().replace(/\\+$/, '')
+const isSystemFav = (p: string) =>
+  places.folders.some((f) => f.name !== 'Home' && favKey(f.path) === favKey(p))
+const isPinned = (p: string) => pinned.some((f) => favKey(f.path) === favKey(p))
+const savePinned = () => save('favorites', JSON.stringify(pinned))
+function pinFolders(list: Entry[]) {
+  const added: Entry[] = []
+  for (const e of list) {
+    if (e.dir && !isSystemFav(e.path) && !isPinned(e.path)) {
+      pinned.push(e)
+      added.push(e)
+    }
+  }
+  if (added.length) {
+    savePinned()
+    sidebar()
+    toast(
+      added.length === 1
+        ? 'Pinned ' + added[0].name + ' to Favorites'
+        : 'Pinned ' + added.length + ' folders to Favorites',
+    )
+  } else if (list.some((e) => e.dir)) {
+    toast('Already in Favorites')
+  } else {
+    toast('Drop a folder to pin to Favorites')
+  }
+}
+function unpinFolder(path: string) {
+  const next = pinned.filter((f) => favKey(f.path) !== favKey(path))
+  if (next.length === pinned.length) return
+  pinned = next
+  savePinned()
+  sidebar()
+  toast('Removed from Favorites')
+}
+function syncPinned(from: string, to?: string) {
+  const k = favKey(from)
+  let changed = false
+  pinned = pinned.flatMap((f) => {
+    const fk = favKey(f.path)
+    if (fk !== k && !fk.startsWith(k + '\\')) return [f]
+    changed = true
+    if (!to) return []
+    const nextPath = to + f.path.slice(from.length)
+    return [{ ...f, path: nextPath, name: leaf(nextPath) }]
+  })
+  if (changed) savePinned()
+}
+let itemTop: number[] = []
 const active = (b: boolean) => (b ? ' active' : '')
 const selectedItems = () => (!selected.size ? [] : shown.filter((e) => selected.has(e.path)))
 const starred = (p: string) => stars.some((x) => x.path === p)
@@ -135,7 +186,7 @@ function sidebar() {
     nav('starred', 'Star', 'Starred') +
     nav('recent', 'Clock3', 'Recent') +
     nav('storage', 'ChartPie', 'Storage') +
-    '<h4>Favorites</h4>' +
+    '<div class="favs"><div class="side-head"><h4>Favorites</h4><span class="pin-hint">Drop folder to pin</span></div>' +
     places.folders
       .filter((x) => x.name !== 'Home')
       .map((f) =>
@@ -149,14 +200,28 @@ function sidebar() {
         ),
       )
       .join('') +
+    pinned
+      .map((f) =>
+        btn(
+          'browse',
+          'Folder',
+          f.path,
+          'side pinned' + active(page === 'browse' && favKey(path) === favKey(f.path)),
+          f.name,
+          f.path,
+        ),
+      )
+      .join('') +
+    '</div>' +
     (tags().length
       ? '<h4>Labels &amp; tags</h4>' +
         tags()
           .map((t) => btn('tag', 'Tag', t, 'side' + active(page === 'tag' && path === t), t, t))
           .join('')
       : '') +
-    '<h4>Drives</h4>' +
-    btn('map-drive', 'HardDrive', 'Map network drive', 'side', 'Map network drive') +
+    '<div class="side-head"><h4>Drives</h4>' +
+    btn('map-drive', 'Plus', 'Map network drive', 'side-add') +
+    '</div>' +
     places.drives
       .map(
         (d) =>
@@ -386,13 +451,66 @@ function highlighted(name: string) {
     .join('')
 }
 const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+function renderRow(e: Entry, i: number) {
+  const date = e.modified ? dateFormat.format(e.modified * 1000) : '—'
+  const loc = parent(e.path)
+  return (
+    '<div class="row' +
+    active(selected.has(e.path)) +
+    '" data-i="' +
+    i +
+    '" title="' +
+    esc(e.path) +
+    '"><div class="filename">' +
+    entryArt(e) +
+    '<span>' +
+    highlighted(e.name) +
+    '</span>' +
+    badges(e) +
+    (starred(e.path) ? icon('Star', 13) : '') +
+    '</div><span class="loc">' +
+    esc(route.page === 'browse' ? kind(e) : leaf(loc)) +
+    '</span><span>' +
+    date +
+    '</span><span>' +
+    (e.dir ? '—' : size(e.size)) +
+    '</span>' +
+    btn('more', 'Ellipsis', 'More actions', '', '', String(i)) +
+    '</div>'
+  )
+}
 function rows() {
   const host = $('#rows')
   if (!host) return
   const cols = Math.max(1, Math.floor(host.clientWidth / 144))
   const stride = grid ? 126 : 50
   const n = grid ? cols : 1
-  let lastStart = -1
+  const grouped = sort === 'path' && route.page === 'browse' && shown.length > 0
+  type Slot =
+    | { type: 'head'; label: string; count: number; top: number; h: number }
+    | { type: 'items'; start: number; end: number; top: number; h: number }
+  const slots: Slot[] = []
+  itemTop = []
+  let totalHeight = Math.ceil(shown.length / n) * stride
+  if (grouped) {
+    let y = 0
+    for (let i = 0; i < shown.length;) {
+      const label = kind(shown[i])
+      let j = i + 1
+      while (j < shown.length && kind(shown[j]) === label) j++
+      slots.push({ type: 'head', label, count: j - i, top: y, h: 38 })
+      y += 38
+      for (let r = i; r < j; r += n) {
+        const end = Math.min(j, r + n)
+        slots.push({ type: 'items', start: r, end, top: y, h: stride })
+        for (let k = r; k < end; k++) itemTop[k] = y
+        y += stride
+      }
+      i = j
+    }
+    totalHeight = y
+  }
+  let lastKey = ''
   function draw() {
     if (!shown.length) {
       host.innerHTML =
@@ -411,40 +529,48 @@ function rows() {
         '</b></div>'
       return
     }
+    const wrap = $('#visible')
+    if (grouped) {
+      const minY = Math.max(0, host.scrollTop - stride * 2)
+      const maxY = host.scrollTop + host.clientHeight + stride * 3
+      let lo = 0,
+        hi = slots.length - 1
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (slots[mid].top <= minY) lo = mid
+        else hi = mid - 1
+      }
+      let endSlot = lo
+      while (endSlot < slots.length && slots[endSlot].top < maxY) endSlot++
+      const key = lo + ':' + endSlot
+      if (key === lastKey) return
+      lastKey = key
+      let html = ''
+      for (let s = lo; s < endSlot; s++) {
+        const slot = slots[s]
+        if (slot.type === 'head') {
+          html +=
+            '<div class="type-head"><span>' +
+            esc(slot.label) +
+            '</span><small>' +
+            fmt(slot.count) +
+            '</small></div>'
+        } else {
+          for (let i = slot.start; i < slot.end; i++) html += renderRow(shown[i], i)
+        }
+      }
+      wrap.style.transform = 'translateY(' + slots[lo].top + 'px)'
+      wrap.innerHTML = html
+      loadImages(wrap)
+      return
+    }
     const start = Math.max(0, Math.floor(host.scrollTop / stride) - 3) * n
-    if (start === lastStart) return
-    lastStart = start
+    const key = String(start)
+    if (key === lastKey) return
+    lastKey = key
     const end = Math.min(shown.length, start + (Math.ceil(host.clientHeight / stride) + 7) * n)
     let html = ''
-    for (let i = start; i < end; i++) {
-      const e = shown[i]
-      const date = e.modified ? dateFormat.format(e.modified * 1000) : '—'
-      const loc = parent(e.path)
-      html +=
-        '<div class="row' +
-        active(selected.has(e.path)) +
-        '" data-i="' +
-        i +
-        '" title="' +
-        esc(e.path) +
-        '"><div class="filename">' +
-        entryArt(e) +
-        '<span>' +
-        highlighted(e.name) +
-        '</span>' +
-        badges(e) +
-        (starred(e.path) ? icon('Star', 13) : '') +
-        '</div><span class="loc">' +
-        esc(route.page === 'browse' ? kind(e) : leaf(loc)) +
-        '</span><span>' +
-        date +
-        '</span><span>' +
-        (e.dir ? '—' : size(e.size)) +
-        '</span>' +
-        btn('more', 'Ellipsis', 'More actions', '', '', String(i)) +
-        '</div>'
-    }
-    const wrap = $('#visible')
+    for (let i = start; i < end; i++) html += renderRow(shown[i], i)
     wrap.style.transform = 'translateY(' + (start / n) * stride + 'px)'
     wrap.innerHTML = html
     loadImages(wrap)
@@ -452,7 +578,7 @@ function rows() {
   host.classList.toggle('grid', grid)
   host.innerHTML =
     '<div style="height:' +
-    Math.ceil(shown.length / n) * stride +
+    totalHeight +
     'px"><div id="visible" style="--columns:' +
     cols +
     '"></div></div>'
@@ -534,7 +660,9 @@ function renderTable(reset = true) {
         sort === 'path' ? (route.page === 'browse' ? kind(e) : parent(e.path)) : e.name
       return (
         (asc ? 1 : -1) *
-        (sort === 'size' || sort === 'modified' ? a[sort] - b[sort] : collator.compare(val(a), val(b)))
+          (sort === 'size' || sort === 'modified'
+            ? a[sort] - b[sort]
+            : collator.compare(val(a), val(b))) || collator.compare(a.name, b.name)
       )
     })
   }
@@ -782,7 +910,7 @@ function select(i: number, ctrl = false, shift = false, scroll = false) {
     const host = $('#rows'),
       n = grid ? Math.max(1, Math.floor(host.clientWidth / 144)) : 1,
       h = grid ? 126 : 50
-    const top = Math.floor(i / n) * h
+    const top = itemTop[i] ?? Math.floor(i / n) * h
     if (top < host.scrollTop) host.scrollTop = top
     if (top + h > host.scrollTop + host.clientHeight) host.scrollTop = top + h - host.clientHeight
   }
@@ -829,6 +957,8 @@ function context(i: number, x: number, y: number) {
       ? option('open', 'FolderOpen', 'Open') +
         (!f.dir && !isVault(f) ? option('openWith', 'ExternalLink', 'Open with…') : '') +
         option('peek', 'Eye', 'Quick Look    Space') +
+        (convertible(f) ? option('convert', 'RefreshCw', 'Convert to…') : '') +
+        (imageFile(f) ? option('compress', 'Image', 'Compress image…') : '') +
         option('custom', 'Palette', f.dir ? 'Customize folder' : 'Labels and tags') +
         (f.dir
           ? option('vault', 'LockKeyhole', 'Lock folder…')
@@ -837,9 +967,13 @@ function context(i: number, x: number, y: number) {
               option('restoreVault', 'FolderOpen', 'Restore permanently…')
             : '') +
         option('locate', 'FolderSearch', 'Open location', f.path) +
+        (f.dir && !isSystemFav(f.path)
+          ? option('pin', 'Pin', isPinned(f.path) ? 'Unpin from Favorites' : 'Pin to Favorites')
+          : '') +
         option('star', 'Star', starred(f.path) ? 'Remove star' : 'Add to Starred') +
         '<hr>'
       : '') +
+      option('zip', 'Archive', 'Compress to ZIP…') +
       option('copy', 'Copy', 'Copy') +
       option('cut', 'Scissors', 'Cut') +
       (one
@@ -967,6 +1101,7 @@ async function vault(f: Entry, restore = false) {
     })
     if (f.dir) {
       remap(f.path)
+      syncPinned(f.path)
       stars = stars.filter((s) => s.path !== f.path && !s.path.startsWith(f.path + '\\'))
       save('stars', JSON.stringify(stars))
       clipboard = null
@@ -1010,6 +1145,7 @@ async function change(command: string, args: Record<string, unknown>, message: s
               ? String(args.destination) + '\\' + leaf(p)
               : undefined
         remap(p, dest?.replace(/\\{2,}/g, '\\'))
+        syncPinned(p, dest?.replace(/\\{2,}/g, '\\'))
       }
       stars = stars.filter((e) => !paths.some((p) => e.path === p || e.path.startsWith(p + '\\')))
       save('stars', JSON.stringify(stars))
@@ -1039,6 +1175,35 @@ async function act(action: string, arg = '', x = 0, y = 0) {
     case 'peek':
       if (f) await look(f)
       break
+    case 'convert':
+    case 'compress':
+    case 'zip': {
+      if (!items.length || busy()) return
+      writing++
+      try {
+        const result = await convert(items, action)
+        if (!result) break
+        focusPath = result.path
+        go('browse', parent(result.path))
+        const saved = result.originalBytes
+          ? Math.floor(100 * (1 - result.outputBytes / result.originalBytes))
+          : 0
+        toast(
+          'Saved ' +
+            leaf(result.path) +
+            ' · ' +
+            size(result.outputBytes) +
+            (saved > 0 ? ' · ' + saved + '% smaller' : ''),
+        )
+        if (result.path.toLowerCase().startsWith(root().toLowerCase())) {
+          if (!status.scanning) await scan(root())
+          else refreshPending = true
+        }
+      } finally {
+        writing--
+      }
+      break
+    }
     case 'openWith':
       if (f && !f.dir) await invoke('open_with', { path: f.path })
       break
@@ -1300,6 +1465,15 @@ async function act(action: string, arg = '', x = 0, y = 0) {
     case 'star':
       if (f) toggleStar(f)
       break
+    case 'pin':
+      if (f?.dir) {
+        if (isPinned(f.path)) unpinFolder(f.path)
+        else pinFolders([f])
+      }
+      break
+    case 'unpin':
+      if (arg) unpinFolder(arg)
+      break
     case 'starFolder':
       toggleStar({ path, name: leaf(path), dir: true, size: 0, modified: 0 })
       break
@@ -1450,7 +1624,15 @@ document.addEventListener('contextmenu', (e) => {
   if (target.tagName === 'INPUT') return
   e.preventDefault()
   const row = target.closest<HTMLElement>('[data-i]')
+  const fav = target.closest<HTMLElement>('.favs .pinned')
   if (row) context(+row.dataset.i!, e.clientX, e.clientY)
+  else if (fav?.dataset.arg)
+    pop(
+      option('unpin', 'Pin', 'Unpin from Favorites', fav.dataset.arg) +
+        option('locate', 'FolderSearch', 'Open location', fav.dataset.arg),
+      e.clientX,
+      e.clientY,
+    )
   else if (route.page === 'browse')
     pop(
       option('mkdir', 'FolderPlus', 'New folder') +
@@ -1641,6 +1823,7 @@ async function init() {
     (paths, destination, cut) =>
       change('transfer', { paths, destination, cut }, cut ? 'Moved' : 'Copied'),
     toast,
+    async (paths) => pinFolders(await invoke<Entry[]>('inspect_dirs', { paths })),
   )
   await Promise.all([refresh(), poll()])
   window.setTimeout(() => void updates(busy, toast), 20000)

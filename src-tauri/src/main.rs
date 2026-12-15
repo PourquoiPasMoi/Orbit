@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod convert;
 mod engine;
 mod files;
 mod integration;
@@ -152,6 +153,9 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            convert::convert_image,
+            convert::save_converted,
+            convert::compress_zip,
             preview::preview,
             preview::thumbnail,
             preview::office_bytes,
@@ -174,6 +178,7 @@ fn main() {
             files::mkdir,
             files::rename,
             files::transfer,
+            files::inspect_dirs,
             files::recycle,
             engine::scan,
             engine::cancel_scan,
